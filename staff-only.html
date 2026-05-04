@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>スタッフ用集計画面 - テクモピア</title>
+    <style>
+        body { font-family: 'Hiragino Sans', sans-serif; background-color: #f0f2f5; margin: 0; padding: 20px; color: #333; }
+        .dashboard { max-width: 500px; margin: 0 auto; }
+        h1 { font-size: 1.2rem; text-align: center; color: #555; margin-bottom: 10px; }
+        .update-time { text-align: center; font-size: 0.75rem; color: #999; margin-bottom: 20px; }
+        
+        .stat-card {
+            background: #fff;
+            border-radius: 16px;
+            padding: 20px;
+            margin-bottom: 20px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            text-align: center;
+        }
+        .stat-label { font-size: 0.9rem; color: #888; margin-bottom: 8px; }
+        .stat-value { font-size: 3rem; font-weight: bold; color: #ff4081; transition: all 0.3s; }
+        .stat-unit { font-size: 1rem; color: #333; margin-left: 4px; }
+
+        .refresh-btn {
+            display: block;
+            width: 100%;
+            padding: 16px;
+            background-color: #4caf50;
+            color: white;
+            border: none;
+            border-radius: 30px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            cursor: pointer;
+            box-shadow: 0 4px 0 #388e3c;
+            margin-bottom: 30px;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .refresh-btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #388e3c; }
+
+        .history { background: #fff; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 8px rgba(0,0,0,0.05); }
+        .history-title { padding: 12px; background: #f8f9fa; font-size: 0.85rem; font-weight: bold; border-bottom: 1px solid #eee; }
+        #log-list { list-style: none; padding: 0; margin: 0; max-height: 250px; overflow-y: auto; }
+        #log-list li { padding: 12px 15px; border-bottom: 1px solid #eee; font-size: 0.9rem; display: flex; justify-content: space-between; align-items: center; }
+        .log-time { color: #666; font-family: monospace; }
+        .log-status { color: #4caf50; font-weight: bold; }
+
+        .reset-section { margin-top: 60px; padding: 20px 10px; border-top: 1px dashed #ccc; text-align: center; }
+        .reset-btn {
+            background: none;
+            border: 1px solid #ff1744;
+            color: #ff1744;
+            padding: 10px 20px;            border-radius: 20px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            opacity: 0.5;
+            transition: 0.3s;
+        }
+        .reset-btn:hover { opacity: 1; background: #fff1f1; }
+    </style>
+</head>
+<body>
+
+<div class="dashboard">
+    <h1>📊 チケット利用状況</h1>
+    <div class="update-time" id="last-update">最終更新: --:--:--</div>
+
+    <div class="stat-card">
+        <div class="stat-label">本日の利用数</div>
+        <div>
+            <span class="stat-value" id="today-count">--</span>
+            <span class="stat-unit">件</span>
+        </div>
+    </div>
+
+    <div class="stat-card">
+        <div class="stat-label">累計利用数</div>
+        <div>
+            <span class="stat-value" id="total-count" style="color: #2196f3;">--</span>
+            <span class="stat-unit">件</span>
+        </div>
+    </div>
+
+    <button class="refresh-btn" onclick="fetchData()">最新の状態に更新</button>
+    
+    <div class="history">
+        <div class="history-title">最近の利用履歴（最大10件）</div>
+        <ul id="log-list">
+            <li>データを読み込み中...</li>
+        </ul>
+    </div>
+
+    <div class="reset-section">
+        <button class="reset-btn" onclick="resetAllData()">データをすべてリセットする</button>
+    </div>
+</div>
+
+<script>
+    // 指定された新しいURLに更新しました
+    const gasUrl = 'https://script.google.com/macros/s/AKfycbzdl008xh47dhQjdMgKmNJ6qFeuiEVVh8UbCthxHiNWlqYcj82_xmCs4_exI1oJ2s0i/exec';
+
+    async function fetchData() {
+        const todayEl = document.getElementById('today-count');
+        const totalEl = document.getElementById('total-count');
+        const logList = document.getElementById('log-list');
+        const updateEl = document.getElementById('last-update');
+
+        try {
+            todayEl.style.opacity = '0.5';
+            totalEl.style.opacity = '0.5';
+
+            // キャッシュ防止用のタイムスタンプ付与
+            const cacheBuster = '&t=' + new Date().getTime();
+            const response = await fetch(gasUrl + '?action=read' + cacheBuster);
+            
+            if (!response.ok) throw new Error('Network response was not ok');
+            
+            const data = await response.json();
+            
+            // 数値が正しく取得できなかった場合の初期値設定
+            todayEl.textContent = (data.today !== undefined && data.today !== null) ? data.today : 0;
+            totalEl.textContent = (data.total !== undefined && data.total !== null) ? data.total : 0;
+            
+            todayEl.style.opacity = '1';
+            totalEl.style.opacity = '1';
+            
+            const now = new Date();
+            updateEl.textContent = '最終更新: ' + now.toLocaleTimeString('ja-JP');
+            
+            logList.innerHTML = '';
+            if(data.logs && data.logs.length > 0) {
+                // 履歴を新しい順に並び替え[cite: 3]
+                const reversedLogs = [...data.logs].reverse();
+                reversedLogs.forEach(log => {
+                    const li = document.createElement('li');
+                    const logDate = new Date(log[0]);
+                    const timeStr = isNaN(logDate) ? '不明' : 
+                        logDate.getHours().toString().padStart(2, '0') + ':' + 
+                        logDate.getMinutes().toString().padStart(2, '0') + ':' + 
+                        logDate.getSeconds().toString().padStart(2, '0');
+
+                    li.innerHTML = `<span class="log-time">${timeStr}</span> <span class="log-status">利用あり</span>`;
+                    logList.appendChild(li);
+                });
+            } else {
+                logList.innerHTML = '<li>履歴はありません</li>';
+            }
+        } catch (error) {
+            console.error('Error:', error);
+            alert('データの取得に失敗しました。GASのURLが正しいか、「新しいデプロイ」が完了しているか確認してください。');
+        }
+    }
+
+    async function resetAllData() {
+        if (confirm("【警告】すべての利用データが完全に削除されます。\n本当によろしいですか？")) {
+            try {
+                const response = await fetch(gasUrl + '?action=reset&t=' + new Date().getTime());
+                await response.text();
+                alert("リセットが完了しました");
+                fetchData();
+            } catch (error) {
+                alert("リセットに失敗しました");
+            }
+        }
+    }
+
+    // 初回読み込みを実行
+    window.onload = fetchData;
+</script>
+
+</body>
+</html>
